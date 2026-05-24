@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>UNIB Smart Campus Navigation — Internal Pedestrian Engine</title>
+  
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet-routing-machine/3.2.12/leaflet-routing-machine.css"/>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+  
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --sidebar-w: 360px;
+      --bg:        #f8fafc;
+      --surface:   #ffffff;
+      --border:    #e2e8f0;
+      --accent:    #2563eb; 
+      --accent-dk: #1d4ed8; 
+      --danger:    #dc2626;
+      --text:      #0f172a;
+      --muted:     #64748b;
+      --font:      'Plus Jakarta Sans', sans-serif;
+    }
+    html, body { height: 100%; overflow: hidden; font-family: var(--font); background: var(--bg); color: var(--text); }
+    
+    .app { 
+      display: grid; 
+      grid-template-rows: 72px 1fr; 
+      height: 100vh; 
+      width: 100vw; 
+    }
+
+    /* ── Header Memanjang Horizontal (Tema Biru) ── */
+    .sidebar-header {
+      grid-column: 1 / -1; 
+      background: linear-gradient(135deg, #1e3a8a, #2563eb); 
+      color: #fff;
+      display: flex;
+      align-items: center;
+      padding: 0 30px;
+      z-index: 1100;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    }
+    .sidebar-header .logo { 
+      display: flex; 
+      align-items: center; 
+      gap: 0px; 
+    }
+    .logo-text-wrapper {
+      display: flex;
+      flex-direction: column;
+    }
+    .logo-text { 
+      font-size: 11px; 
+      font-weight: 700; 
+      letter-spacing: 0.8px; 
+      opacity: 0.85;
+      text-transform: uppercase;
+    }
+    .sidebar-header h1 { 
+      font-size: 20px; 
+      font-weight: 800; 
+      line-height: 1.1;
+    }
+
+    .main-container {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── Sidebar Kiri ── */
+    .sidebar {
+      width: var(--sidebar-w); 
+      flex-shrink: 0;
+      background: var(--surface); 
+      border-right: 1px solid var(--border);
+      display: flex; 
+      flex-direction: column; 
+      overflow-y: auto; 
+      z-index: 500;
+      box-shadow: 4px 0 24px rgba(0,0,0,.03);
+    }
+    .sidebar-body { padding: 24px 20px; flex: 1; }
+    
+    .section-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); margin-bottom: 8px; }
+    .loc-card { background: #f1f5f9; border: 1.5px solid var(--border); border-radius: 12px; padding: 6px 8px; display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .loc-card .pin { width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 15px; flex-shrink: 0; }
+    .loc-card select { flex: 1; border: none; background: transparent; font-family: var(--font); font-size: 13px; font-weight: 600; color: var(--text); cursor: pointer; outline: none; }
+
+    .swap-btn { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin: -4px auto 6px; background: var(--surface); border: 1.5px solid var(--border); border-radius: 50%; cursor: pointer; font-size: 14px; transition: all .2s; color: var(--muted); }
+    .swap-btn:hover { transform: rotate(180deg); color: var(--accent); }
+
+    .btn-find { width: 100%; padding: 13px; background: linear-gradient(135deg, var(--accent), var(--accent-dk)); border: none; border-radius: 12px; color: #fff; font-family: var(--font); font-size: 14px; font-weight: 700; cursor: pointer; transition: all .18s; display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; box-shadow: 0 4px 14px rgba(37,99,235,0.3); }
+    .btn-find:hover { transform: translateY(-1px); }
+
+    .btn-secondary { width: 100%; padding: 10px; background: var(--surface); border: 1.5px solid var(--border); border-radius: 10px; color: var(--muted); font-family: var(--font); font-size: 12px; font-weight: 600; cursor: pointer; margin-top: 8px; display: flex; align-items: center; justify-content: center; gap: 4px; }
+    .btn-secondary:hover { color: var(--danger); background: #fef2f2; border-color: var(--danger); }
+
+    .divider { height: 1px; background: var(--border); margin: 20px 0; }
+
+    /* ── Kotak Analisis Kendaraan Berwarna Biru (Ukurannya Diperpanjang ke Bawah) ── */
+    #result-section { display: none; }
+    
+    /* Menaikkan padding atas-bawah kotak utama jarak agar lebih tinggi */
+    .stats-full { 
+      background: #eff6ff; 
+      border: 1.5px solid #bfdbfe; 
+      border-radius: 12px; 
+      padding: 20px 12px; 
+      text-align: center; 
+      margin-bottom: 14px; 
+    }
+    .stats-full .val { font-size: 24px; font-weight: 800; color: var(--accent); }
+    .stats-full .unit { font-size: 11px; color: #1e40af; font-weight: 700; margin-top: 4px; }
+    
+    /* Mengatur jarak renggang antar list kendaraan agar memanjang ke bawah */
+    .stats-grid-vehicle { 
+      display: flex;
+      flex-direction: column;
+      gap: 12px; 
+    }
+    /* Mempertebal padding di dalam list tiap kendaraan */
+    .vehicle-box { 
+      background: #f8fafc; 
+      border: 1.5px solid var(--border); 
+      border-radius: 10px; 
+      padding: 14px 16px; 
+      display: flex; 
+      align-items: center; 
+      justify-content: space-between; 
+    }
+    .vehicle-name { font-size: 13px; font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 8px; }
+    .vehicle-val { font-size: 14px; font-weight: 800; color: var(--accent); }
+
+    .leaflet-routing-container { display: none !important; }
+
+    .map-area { flex: 1; position: relative; }
+    #map { width: 100%; height: 100%; }
+    #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(80px); background: #1e293b; color: #fff; font-size: 13px; font-weight: 600; padding: 12px 24px; border-radius: 50px; transition: transform .3s; z-index: 9999; }
+    #toast.show { transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+
+<div class="app">
+  <header class="sidebar-header">
+    <div class="logo">
+      <div class="logo-text-wrapper">
+        <div class="logo-text">Universitas Bengkulu</div>
+        <h1>Navigasi Kampus</h1>
+      </div>
+    </div>
+  </header>
+
+  <div class="main-container">
+    <aside class="sidebar">
+      <div class="sidebar-body">
+        <div class="section-label">Rute Jalan</div>
+        <div class="loc-card"><div class="pin">🟢</div><select id="startNode"><option value="">Pilih Asal...</option></select></div>
+        <button class="swap-btn" onclick="swapLocations()">⇅</button>
+        <div class="loc-card"><div class="pin">🔴</div><select id="endNode"><option value="">Pilih Tujuan...</option></select></div>
+
+        <button class="btn-find" onclick="findPath()">🔍 Hitung Jalur Terpendek</button>
+        <button class="btn-secondary" onclick="resetMap()">↺ Reset Tampilan</button>
+
+        <div class="divider"></div>
+
+        <div id="result-section">
+          <div class="section-label">Hasil Analisis</div>
+          
+          <div class="stats-full">
+            <div class="val" id="res-distance">—</div>
+            <div class="unit">TOTAL JARAK</div>
+          </div>
+
+          <div class="stats-grid-vehicle">
+            <div class="vehicle-box">
+              <span class="vehicle-name">🚶 Jalan Kaki</span>
+              <span class="vehicle-val" id="time-walk">—</span>
+            </div>
+            <div class="vehicle-box">
+              <span class="vehicle-name">🛵 Motor (30 km/h)</span>
+              <span class="vehicle-val" id="time-motor">—</span>
+            </div>
+            <div class="vehicle-box">
+              <span class="vehicle-name">🚗 Mobil (20 km/h)</span>
+              <span class="vehicle-val" id="time-car">—</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="map-area">
+      <div id="map"></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet-routing-machine/3.2.12/leaflet-routing-machine.min.js"></script>
+
+<script>
+const GEDUNG_UNIB = [
+  { id: 0,  label: 'Rektorat', lat: -3.759366, lng: 102.272437 },
+  { id: 1,  label: 'Perpustakaan UNIB', lat: -3.756813, lng: 102.274832 },
+  { id: 2,  label: 'Dekanat FKIP', lat: -3.757766, lng: 102.275012 },
+  { id: 3,  label: 'Dekanat FMIPA', lat: -3.756079, lng: 102.274872 },
+  { id: 4,  label: 'Gedung Serba Guna', lat: -3.757766, lng: 102.276535 },
+  { id: 5,  label: 'Dekanat Fakultas Pertanian', lat: -3.759495, lng: 102.269154 },
+  { id: 6,  label: 'GLT', lat: -3.758095, lng: 102.271879 },
+  { id: 7,  label: 'Dekanat FEB', lat: -3.761593, lng: 102.268424 },
+  { id: 8,  label: 'GOR', lat: -3.760731, lng: 102.267641 },
+  { id: 9,  label: 'Masjid Darul Ulum', lat: -3.757385, lng: 102.267603 },
+  { id: 10, label: 'Dekanat Fakultas Hukum', lat: -3.760704, lng: 102.268327 },
+  { id: 11, label: 'UPATIK', lat: -3.758464, lng: 102.274961 },
+  { id: 13, label: 'Masjid Baitul Hikmah', lat: -3.759141, lng: 102.275956 },
+  { id: 14, label: 'PKM', lat: -3.756609, lng: 102.275720 },
+  { id: 15, label: 'Dekanat FISIP', lat: -3.759184, lng: 102.274196 },
+  { id: 16, label: 'Dekanat FK', lat: -3.754918, lng: 102.277983 },
+  { id: 17, label: 'Dekanat Teknik', lat: -3.758611, lng: 102.276696 },
+  { id: 18, label: 'Gerbang UNIB Belakang', lat: -3.759569, lng: 102.275146 },
+  { id: 19, label: 'Gerbang Keluar UNIB Belakang', lat: -3.759371, lng: 102.276256 },
+  { id: 20, label: 'Gerbang UNIB Depan', lat: -3.759168, lng: 102.266863 },
+  { id: 21, label: 'Gerbang Utama Rektorat', lat: -3.760576, lng: 102.272640 },
+  { id: 22, label: 'GB V', lat: -3.755517, lng: 102.276465 }
+];
+
+const MAP = L.map('map', { center: [-3.7578, 102.2725], zoom: 16 });
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(MAP);
+
+let routingControl = null;
+const markerGroup = L.layerGroup().addTo(MAP);
+
+function renderMarkers() {
+  markerGroup.clearLayers();
+  GEDUNG_UNIB.forEach(g => {
+    L.circleMarker([g.lat, g.lng], { radius: 6, color: '#1d4ed8', fillColor: '#fff', fillOpacity: 1, weight: 2.5 })
+     .bindTooltip(g.label, { permanent: false, direction: 'top' })
+     .addTo(markerGroup);
+  });
+}
+
+function findPath() {
+  const startId = parseInt(document.getElementById('startNode').value);
+  const endId   = parseInt(document.getElementById('endNode').value);
+
+  if (isNaN(startId) || isNaN(endId)) { showToast('⚠️ Pilih lokasi asal dan tujuan dulu!'); return; }
+  if (startId === endId) { showToast('⚠️ Lokasi asal dan tujuan tidak boleh sama.'); return; }
+
+  const startLoc = GEDUNG_UNIB.find(g => g.id === startId);
+  const endLoc   = GEDUNG_UNIB.find(g => g.id === endId);
+
+  if (routingControl) { MAP.removeControl(routingControl); }
+
+  routingControl = L.Routing.control({
+    waypoints: [
+      L.latLng(startLoc.lat, startLoc.lng),
+      L.latLng(endLoc.lat, endLoc.lng)
+    ],
+    router: L.Routing.osrmv1({
+      serviceUrl: 'https://router.project-osrm.org/route/v1',
+      profile: 'foot'
+    }),
+    routeWhileDragging: false,
+    addWaypoints: false,
+    fitSelectedRoutes: true,
+    createMarker: function() { return null; }, 
+    lineOptions: {
+      styles: [{ color: '#dc2626', opacity: 0.9, weight: 6 }] 
+    }
+  }).addTo(MAP);
+
+  routingControl.on('routesfound', function(e) {
+    const routes = e.routes;
+    const summary = routes[0].summary;
+    const distanceMeters = summary.totalDistance;
+    const distanceKm = distanceMeters / 1000;
+    
+    document.getElementById('result-section').style.display = 'block';
+    document.getElementById('res-distance').textContent = Math.round(distanceMeters) + " m";
+    
+    const walkMinutes = Math.ceil(summary.totalTime / 60);
+    document.getElementById('time-walk').textContent = walkMinutes + " Menit";
+    
+    const motorTimeHours = distanceKm / 30;
+    const motorMinutes = Math.ceil(motorTimeHours * 60);
+    document.getElementById('time-motor').textContent = (motorMinutes < 1 ? "< 1" : motorMinutes) + " Menit";
+    
+    const carTimeHours = distanceKm / 20;
+    const carMinutes = Math.ceil(carTimeHours * 60);
+    document.getElementById('time-car').textContent = (carMinutes < 1 ? "< 1" : carMinutes) + " Menit";
+  });
+
+  routingControl.on('routingerror', function() {
+    showToast('❌ Gagal melacak jalur internal. Server sibuk, coba sesaat lagi.');
+  });
+}
+
+function populateSelects() {
+  const startSelect = document.getElementById('startNode');
+  const endSelect = document.getElementById('endNode');
+  const sortedGedung = [...GEDUNG_UNIB].sort((a, b) => a.label.localeCompare(b.label));
+
+  startSelect.innerHTML = '<option value="">Pilih Asal...</option>';
+  endSelect.innerHTML = '<option value="">Pilih Tujuan...</option>';
+
+  sortedGedung.forEach(g => {
+    startSelect.appendChild(new Option(g.label, g.id));
+    endSelect.appendChild(new Option(g.label, g.id));
+  });
+}
+
+function resetMap() {
+  if (routingControl) { MAP.removeControl(routingControl); routingControl = null; }
+  document.getElementById('startNode').value = '';
+  document.getElementById('endNode').value = '';
+  document.getElementById('result-section').style.display = 'none';
+  MAP.setView([-3.7578, 102.2725], 16);
+}
+
+function swapLocations() {
+  const s = document.getElementById('startNode');
+  const e = document.getElementById('endNode');
+  const tmp = s.value; s.value = e.value; e.value = tmp;
+  if(s.value && e.value) findPath();
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+populateSelects();
+renderMarkers();
+</script>
+</body>
+</html>
